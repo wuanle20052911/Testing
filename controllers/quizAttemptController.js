@@ -5,10 +5,6 @@ const lessonModel = require('../models/lessonModel');
 const catalogModel = require('../models/catalogModel');
 const riskAlertModel = require('../models/riskAlertModel');
 const { buildStudyPlan } = require('../services/studyPlan');
-const { classifyStudyIntent } = require('../services/studyIntent');
-const { getAIFeaturesEnabled } = require('../services/aiFeatureSettings');
-const { VERSION: STUDY_PLAN_PROMPT_VERSION, narrateStudyPlan } = require('../services/studyPlanNarration');
-const { recordAIUsage } = require('../services/aiUsage');
 const { assessStudentRisk } = require('../services/riskAssessment');
 
 function normalizeAttempt(body = {}) {
@@ -71,16 +67,9 @@ async function studyPlan(req, res) {
     return res.status(403).json({ error: 'Gợi ý học tập chỉ dành cho học sinh.' });
   }
   const completedLessonIds = req.body?.completedLessonIds;
-  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-  const requestedIntent = req.body?.intent;
-  if (question.length > 1000) {
-    return res.status(413).json({ error: 'Câu hỏi quá dài.' });
-  }
-  if (requestedIntent !== undefined && !['recommendation', 'assignments'].includes(requestedIntent)) {
+  const requestedIntent = req.body?.intent ?? 'recommendation';
+  if (!['recommendation', 'assignments'].includes(requestedIntent)) {
     return res.status(400).json({ error: 'Loại gợi ý học tập không hợp lệ.' });
-  }
-  if (!question && !requestedIntent) {
-    return res.status(400).json({ error: 'Hãy nhập câu hỏi để trợ lý phân loại.' });
   }
   if (completedLessonIds !== undefined
     && (!Array.isArray(completedLessonIds) || completedLessonIds.length > 200
@@ -88,13 +77,6 @@ async function studyPlan(req, res) {
     return res.status(400).json({ error: 'Danh sách bài học đã hoàn thành không hợp lệ.' });
   }
   try {
-    const aiEnabled = await getAIFeaturesEnabled();
-    const classification = requestedIntent
-      ? { intent: requestedIntent, source: 'explicit' }
-      : await classifyStudyIntent(question, { allowModel: aiEnabled });
-    if (classification.intent === 'other') {
-      return res.json({ intent: 'other', classificationSource: classification.source });
-    }
     const [lessons, assignments, submissions, attempts] = await Promise.all([
       lessonModel.listPublished(req.accessToken),
       assignmentModel.listForStudent(req.accessToken, req.user.id),
@@ -107,29 +89,11 @@ async function studyPlan(req, res) {
       submissions,
       attempts,
       completedLessonIds: completedLessonIds || [],
-      intent: classification.intent
+      intent: requestedIntent
     });
-    let assistantMessage;
-    if (aiEnabled) {
-      const narration = await narrateStudyPlan(plan);
-      assistantMessage = narration.message || undefined;
-      await recordAIUsage({
-        userId: req.user.id,
-        feature: 'study-plan',
-        promptVersion: STUDY_PLAN_PROMPT_VERSION,
-        model: narration.model,
-        promptTokens: narration.promptTokens,
-        completionTokens: narration.completionTokens,
-        latencyMs: narration.latencyMs,
-        tools: ['study-plan-rules', 'study-plan-narration'],
-        statusCode: narration.statusCode
-      });
-    }
     return res.json({
-      intent: classification.intent,
-      classificationSource: classification.source,
-      plan,
-      ...(assistantMessage ? { assistantMessage } : {})
+      intent: requestedIntent,
+      plan
     });
   } catch (error) {
     console.error('Could not build student study plan:', error);

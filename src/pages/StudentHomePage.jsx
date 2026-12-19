@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import LessonView from '../features/lessons/LessonView.jsx';
 import StudentLessonCatalog from '../features/lessons/StudentLessonCatalog.jsx';
-import AIStudyChat from '../features/assignments/AIStudyChat.jsx';
 import { GAME_BY_ID } from '../features/games/gameCatalog.js';
 import { deduplicateLessonsBySourceNumber, getLessonChapterName, getLessonDisplayTitle, getLessonSourceCode } from '../services/learningMaterials.js';
 import fireGif from '../assets/Fire.gif';
@@ -75,7 +74,7 @@ const Cane = ({ position }) => <span className={`christmas-candy-cane cane-${pos
 // Tất treo ở góc khung
 const Stocking = ({ className = '' }) => <span className={`christmas-stocking ${className}`} aria-hidden="true" />;
 
-export default function StudentHomePage({ api, readSession, Header, Brand, LessonView: LessonViewComponent = LessonView, AssignedWorkView, go, logout, onAskAI }) {
+export default function StudentHomePage({ api, readSession, Header, Brand, LessonView: LessonViewComponent = LessonView, AssignedWorkView, go, logout }) {
   const session = readSession();
   const studentId = session?.user?.id || session?.profile?.id;
   const streakKey = `mathjoy-study-streak-${session?.profile?.id || session?.user?.id || session?.profile?.email || 'student'}`;
@@ -394,15 +393,5 @@ export default function StudentHomePage({ api, readSession, Header, Brand, Lesso
         </aside>
       </div>
     </main>
-    <AIStudyChat
-      api={api}
-      onOpenLesson={openRecommendedLesson}
-      onOpenAssignment={(assignmentId) => {
-        const assignment = assignments.find((item) => item.id === assignmentId);
-        if (assignment) openAssignment(assignment);
-        else setError('Không tìm thấy bài tập được đề xuất.');
-      }}
-    />
-    {onAskAI && <button className="ai-fab" type="button" onClick={onAskAI}><span aria-hidden="true">✨</span> Hỏi AI học gì?</button>}
   </>;
 }

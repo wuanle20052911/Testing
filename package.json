@@ -1,16 +1,14 @@
 {
   "name": "smart-learning-system-for-primary-school",
   "version": "1.0.0",
-  "description": "SmartLearning quiz generator with Express backend for Anthropic API",
+  "description": "Smart Learning System for Primary School - Learning Analytics and educational games",
   "main": "server.js",
   "scripts": {
     "start": "npm run build && node server.js",
     "dev": "vite",
     "build": "vite build",
     "serve": "node server.js",
-    "kb:ingest": "node scripts/ingest-knowledge-base.js",
-    "ai:evaluate": "node tests/ai-evaluation.js",
-    "ai:evaluate:intent": "node tests/study-intent-evaluation.js"
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [
     "smart-learning",

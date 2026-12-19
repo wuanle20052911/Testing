@@ -1,5 +1,6 @@
 const questionBankModel = require('../models/questionBankModel');
 const { getSupabaseClient } = require('../models/supabaseClient');
+const { normalizeQuestionPayload } = require('../services/questionTypes');
 
 function teacherOnly(req, res, next) {
   if (!['teacher', 'admin'].includes(req.profile?.role)) {
@@ -16,25 +17,19 @@ function studentOnly(req, res, next) {
 }
 
 function normalize(body = {}) {
-  if (body.type !== 'multiple-choice' || typeof body.question !== 'string' || !body.question.trim()
-    || !Array.isArray(body.options) || body.options.length !== 4
-    || !body.options.every((option) => typeof option === 'string' && option.trim())
-    || new Set(body.options.map((option) => option.trim().toLocaleLowerCase('vi-VN'))).size !== 4
-    || !Number.isInteger(body.answer) || body.answer < 0 || body.answer >= 4) {
-    throw new Error('Chỉ hỗ trợ tạo câu trắc nghiệm có 4 lựa chọn và đáp án hợp lệ.');
-  }
+  const normalized = normalizeQuestionPayload(body);
   return {
     question_key: typeof body.question_key === 'string' && body.question_key.trim()
       ? body.question_key.trim().slice(0, 80)
       : undefined,
     lesson_id: typeof body.lesson_id === 'string' && body.lesson_id ? body.lesson_id : null,
-    skill_id: body.skill_id || null,
-    type: body.type,
-    content: body.question.trim().slice(0, 2000),
-    options: Array.isArray(body.options) ? body.options : [],
-    answer: body.answer,
-    explanation: typeof body.explanation === 'string' ? body.explanation.trim().slice(0, 2000) : '',
-    points: Number.isInteger(body.points) && body.points > 0 ? body.points : 1
+    skill_id: normalized.skill_id,
+    type: normalized.type,
+    content: normalized.question,
+    options: normalized.options,
+    answer: normalized.answer,
+    explanation: normalized.explanation,
+    points: normalized.points
   };
 }
 

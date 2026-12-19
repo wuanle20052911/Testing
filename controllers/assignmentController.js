@@ -6,6 +6,7 @@ const { getSupabaseClient } = require('../models/supabaseClient');
 const { normalizeDueAt } = require('../services/assignmentDeadline');
 const { buildPersonalizedDraft } = require('../services/personalizedAssignment');
 const { GAME_TYPES, normalizeGameQuestions, normalizeGameSettings } = require('../services/gameAssignments');
+const { normalizeQuestionPayload } = require('../services/questionTypes');
 
 function normalize(body = {}) {
   const questions = Array.isArray(body.questions) ? body.questions : [];
@@ -39,26 +40,9 @@ function normalize(body = {}) {
       game_type: gameType,
       game_settings: gameType ? normalizeGameSettings(gameType, body.game_settings) : {}
     },
-    questions: gameType ? normalizeGameQuestions(gameType, questions) : questions.map((question, index) => {
-      if (question.type !== 'multiple-choice' || typeof question.question !== 'string' || !question.question.trim()) {
-        throw new Error(`Câu hỏi ${index + 1}: chỉ hỗ trợ câu trắc nghiệm.`);
-      }
-      const options = Array.isArray(question.options) ? question.options : [];
-      if (options.length !== 4 || !options.every((option) => typeof option === 'string' && option.trim())
-        || new Set(options.map((option) => option.trim().toLocaleLowerCase('vi-VN'))).size !== 4
-        || !Number.isInteger(question.answer) || question.answer < 0 || question.answer >= options.length) {
-        throw new Error(`Câu hỏi ${index + 1} cần có lựa chọn và đáp án đúng hợp lệ.`);
-      }
-      return {
-        skill_id: question.skill_id || null,
-        type: question.type,
-        question: question.question.trim(),
-        options,
-        answer: question.answer,
-        explanation: typeof question.explanation === 'string' ? question.explanation : '',
-        points: Number.isInteger(question.points) && question.points > 0 ? question.points : 1
-      };
-    })
+    questions: gameType
+      ? normalizeGameQuestions(gameType, questions)
+      : questions.map((question, index) => normalizeQuestionPayload(question, `Câu hỏi ${index + 1}`))
   };
 }
 

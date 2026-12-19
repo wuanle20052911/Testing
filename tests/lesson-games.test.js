@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { catalog, normalizeGameSlugs } = require('../services/lessonGames');
+const { catalog, MAX_LESSON_GAMES, normalizeGameSlugs } = require('../services/lessonGames');
 
 test('every catalog game has a unique slug and an existing HTML file', () => {
   const slugs = catalog.map((game) => game.slug);
@@ -14,16 +14,21 @@ test('every catalog game has a unique slug and an existing HTML file', () => {
   });
 });
 
-test('only even-odd street and number comparison remain attached to lessons', () => {
-  const lessonGames = ['phan-loai-chan-le', 'so-sanh-so'];
-  assert.deepEqual(catalog.map((game) => game.slug), lessonGames);
-  assert.deepEqual(normalizeGameSlugs(lessonGames), lessonGames);
-  const assignmentGames = [
-    'sap-xep-so-tang-dan', 'giai-ma-hang-so', 'match-up', 'gameshow',
-    'open-box', 'digit-arrange', 'flash-cards'
+test('catalog includes all 9 lesson games defined in SRS v2.2 FR-06', () => {
+  const expectedSlugs = [
+    'sap-xep-so-tang-dan',
+    'so-sanh-so',
+    'giai-ma-hang-so',
+    'phan-loai-chan-le',
+    'match-up',
+    'gameshow',
+    'open-box',
+    'digit-arrange',
+    'flash-cards'
   ];
-  assert.ok(assignmentGames.every((slug) => !catalog.some((game) => game.slug === slug)));
-  assignmentGames.forEach((slug) => assert.throws(() => normalizeGameSlugs([slug]), /không tồn tại/));
+  assert.deepEqual(catalog.map((game) => game.slug), expectedSlugs);
+  assert.deepEqual(normalizeGameSlugs(expectedSlugs.slice(0, MAX_LESSON_GAMES)), expectedSlugs.slice(0, MAX_LESSON_GAMES));
+  assert.throws(() => normalizeGameSlugs(expectedSlugs), /tối đa/);
 });
 
 test('missing game_slugs leaves the stored value untouched', () => {
