@@ -8,7 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "serve": "node server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "kb:ingest": "node scripts/ingest-knowledge-base.js",
+    "ai:evaluate": "node tests/ai-evaluation.js",
+    "ai:evaluate:intent": "node tests/study-intent-evaluation.js"
   },
   "keywords": [
     "smart-learning",

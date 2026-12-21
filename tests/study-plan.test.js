@@ -1,11 +1,63 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildStudyPlan } = require('../services/studyPlan');
+const { classifyStudyIntent, fallbackStudyIntent } = require('../services/studyIntent');
 
 const lessons = [
   { id: 'lesson-1', title: 'Ôn tập Phân số', published: true },
   { id: 'lesson-2', title: 'Phép cộng', published: true }
 ];
+
+test('uses the local chat model to classify broad student learning intents', async () => {
+  const requests = [];
+  const fetchImpl = async (url, options = {}) => {
+    requests.push({ url, options });
+    if (url.endsWith('/api/tags')) {
+      return { ok: true, json: async () => ({ models: [{ name: 'llama3.2:3b' }] }) };
+    }
+    return { ok: true, json: async () => ({ message: { content: '{"intent":"recommendation"}' } }) };
+  };
+  const result = await classifyStudyIntent('Con muốn bắt đầu từ đâu nhỉ?', {
+    fetchImpl,
+    baseUrl: 'http://ollama.test',
+    timeoutMs: 100
+  });
+
+  assert.deepEqual(result, { intent: 'recommendation', source: 'local_ai' });
+  assert.match(requests[1].options.body, /Con muốn bắt đầu từ đâu nhỉ/);
+});
+
+test('uses a safe deterministic intent when the local model is unavailable', async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const result = await classifyStudyIntent('Bạn có thể gợi ý gì không?', {
+      fetchImpl: async () => { throw new Error('Ollama unavailable'); },
+      baseUrl: 'http://ollama.test',
+      timeoutMs: 100
+    });
+    assert.deepEqual(result, { intent: 'other', source: 'fallback' });
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('does not let the local model misclassify a clear homework question', async () => {
+  const result = await classifyStudyIntent('Hôm nay con có bài tập gì không?', {
+    fetchImpl: async () => {
+      throw new Error('Clear homework questions should not need local AI classification.');
+    },
+    baseUrl: 'http://ollama.test'
+  });
+
+  assert.deepEqual(result, { intent: 'assignments', source: 'keyword' });
+});
+
+test('fallback distinguishes clear assignment, learning, and lesson-content questions', () => {
+  assert.equal(fallbackStudyIntent('Con còn bài tập nào chưa làm?'), 'assignments');
+  assert.equal(fallbackStudyIntent('Oke vậy hôm nay con làm gì trước?'), 'recommendation');
+  assert.equal(fallbackStudyIntent('Làm tròn số đến hàng nghìn là gì?'), 'other');
+});
 
 test('lists pending assignments, including overdue work, with their due status', () => {
   const plan = buildStudyPlan({

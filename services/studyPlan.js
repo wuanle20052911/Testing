@@ -129,7 +129,7 @@ function buildStudyPlan({ lessons, assignments, submissions, attempts, completed
   return {
     type: 'complete',
     title: 'Hôm nay con đã hoàn thành các bài học hiện có!',
-    reason: 'Con có thể chọn một bài đã học để ôn lại hoặc chơi trò chơi luyện tập thêm nhé.',
+    reason: 'Con có thể chọn một bài đã học để ôn lại hoặc hỏi mình về nội dung trong tài liệu.',
     lesson: null,
     assignment: null,
     studyMinutes: 15,

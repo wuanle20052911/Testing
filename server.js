@@ -1,7 +1,7 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env'), override: true });
 
 const express = require('express');
-const path = require('path');
 const fs = require('fs');
 const { generateQuizHTML, generateQuizTXT } = require('./quiz-generator');
 const authRoutes = require('./routes/authRoutes');
@@ -13,14 +13,23 @@ const catalogRoutes = require('./routes/catalogRoutes');
 const questionBankRoutes = require('./routes/questionBankRoutes');
 const leaderboardRoutes = require('./routes/leaderboardRoutes');
 const parentRoutes = require('./routes/parentRoutes');
+const messageRoutes = require('./routes/messageRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const aiRoutes = require('./routes/aiRoutes');
 const requireAuth = require('./middleware/requireAuth');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const OLLAMA_BASE_URL = (process.env.OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/$/, '');
+const DEFAULT_MODEL = 'deepseek-r1:8b';
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || DEFAULT_MODEL;
 
 app.use(express.json({ limit: '10mb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/parents', parentRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api', aiRoutes);
 app.get('/api/profile-avatars', async (req, res) => {
   try {
     const avatarDirectory = path.join(__dirname, 'public', 'img', 'avt');
@@ -44,7 +53,7 @@ app.use('/api/questions', questionBankRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
 
 app.get('/health', (req, res) => {
-  res.json({ ok: true, status: 'healthy' });
+  res.json({ ok: true, status: 'healthy', ollama: OLLAMA_BASE_URL, model: OLLAMA_MODEL });
 });
 
 // New endpoint to download quiz as file
@@ -128,4 +137,6 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`SmartLearning server running at http://localhost:${PORT}`);
+  console.log(`Ollama endpoint: ${OLLAMA_BASE_URL}`);
+  console.log(`Model: ${OLLAMA_MODEL}`);
 });

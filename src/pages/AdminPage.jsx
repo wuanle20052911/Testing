@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { authHeaders, readSession } from '../services/api.js';
 import AdminAccountManagement from '../features/teacher/AdminAccountManagement.jsx';
 
 export default function AdminPage({ Brand, api, logout, go, settingsView = false }) {
@@ -15,9 +16,17 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
   const [rosterLoading, setRosterLoading] = useState(false);
   const [rosterError, setRosterError] = useState('');
   const [removingStudentId, setRemovingStudentId] = useState('');
+  const [aiUsage, setAIUsage] = useState(null);
+  const [aiUsageError, setAIUsageError] = useState('');
+  const [aiUsageConnected, setAIUsageConnected] = useState(false);
+  const [aiEnabled, setAIEnabled] = useState(null);
+  const [aiSettingsLoading, setAISettingsLoading] = useState(true);
+  const [aiSettingsSaving, setAISettingsSaving] = useState(false);
+  const [aiSettingsMessage, setAISettingsMessage] = useState('');
   const [theme, setTheme] = useState(() => localStorage.getItem('admin-theme') || 'light');
   const [passwordMessage, setPasswordMessage] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const session = readSession();
 
   const addNotification = useCallback((title, text) => {
     setNotifications((current) => [{
@@ -98,6 +107,22 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
   }, [settingsView]);
 
   useEffect(() => {
+    let active = true;
+    if (settingsView) return () => { active = false; };
+    api('/api/admin/ai-settings')
+      .then((settings) => { if (active) setAIEnabled(settings.enabled); })
+      .catch((error) => {
+        if (active) {
+          const text = error.message || 'Không thể tải cài đặt AI.';
+          setAISettingsMessage(text);
+          addNotification('Không thể tải cài đặt AI', text);
+        }
+      })
+      .finally(() => { if (active) setAISettingsLoading(false); });
+    return () => { active = false; };
+  }, [api, settingsView]);
+
+  useEffect(() => {
     if (settingsView) return undefined;
     if (!data.classes.length) {
       setRosterClassId('');
@@ -134,6 +159,68 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
       });
     return () => { active = false; };
   }, [api, rosterClassId, settingsView]);
+
+  useEffect(() => {
+    if (settingsView) return undefined;
+    let cancelled = false;
+    let retryTimer;
+    let controller;
+
+    const connect = async () => {
+      controller = new AbortController();
+      try {
+        const response = await fetch('/api/admin/ai-usage/stream', {
+          headers: authHeaders(),
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || 'Không thể kết nối thống kê AI realtime.');
+        }
+        if (!response.body) throw new Error('Trình duyệt không hỗ trợ nhận luồng thống kê AI.');
+
+        setAIUsageConnected(true);
+        setAIUsageError('');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+          while (!cancelled) {
+            const { done, value } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+            const events = buffer.split('\n\n');
+            buffer = events.pop() || '';
+            for (const eventText of events) {
+              const eventName = eventText.match(/^event:\s*(.+)$/m)?.[1];
+              const dataLine = eventText.match(/^data:\s*(.+)$/m)?.[1];
+              if (!dataLine) continue;
+              const payload = JSON.parse(dataLine);
+              if (eventName === 'usage') setAIUsage(payload.summary);
+              if (eventName === 'error') throw new Error(payload.error || 'Không thể cập nhật thống kê AI.');
+            }
+            if (done) break;
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        if (!cancelled) throw new Error('Luồng thống kê AI đã ngắt kết nối.');
+      } catch (error) {
+        if (cancelled || error.name === 'AbortError') return;
+        const text = error.message || 'Không thể kết nối thống kê AI realtime.';
+        setAIUsageConnected(false);
+        setAIUsageError(text);
+        addNotification('Lỗi kết nối thống kê AI', text);
+        retryTimer = setTimeout(connect, 5000);
+      }
+    };
+
+    connect();
+    return () => {
+      cancelled = true;
+      clearTimeout(retryTimer);
+      controller?.abort();
+    };
+  }, []);
 
   const createTeacher = async (event) => {
     event.preventDefault();
@@ -246,6 +333,27 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
     }
   };
 
+  const updateAIEnabled = async (event) => {
+    const enabled = event.target.checked;
+    setAISettingsSaving(true);
+    setAISettingsMessage('');
+    try {
+      const result = await api('/api/admin/ai-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled })
+      });
+      setAIEnabled(result.enabled);
+      setAISettingsMessage(result.message);
+    } catch (error) {
+      const text = error.message || 'Không thể cập nhật cài đặt AI.';
+      setAISettingsMessage(text);
+      addNotification('Không thể cập nhật cài đặt AI', text);
+    } finally {
+      setAISettingsSaving(false);
+    }
+  };
+
+  const formatLatency = (value) => `${(Number(value || 0) / 1000).toFixed(2)} giây`;
   const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
   if (settingsView) return <main className="admin-dashboard">
@@ -255,6 +363,7 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
       <button className="sidebar-item" type="button" onClick={() => go('/admin')}>▦ <span>Tổng quan</span></button>
       <button className="sidebar-item" type="button" onClick={() => go('/admin')}>♙ <span>Tài khoản</span></button>
       <button className="sidebar-item" type="button" onClick={() => go('/admin')}>▱ <span>Lớp học</span></button>
+      <button className="sidebar-item" type="button" onClick={() => go('/admin')}>✧ <span>Quan sát AI</span></button>
       <button className="sidebar-item active" type="button" onClick={() => scrollTo('admin-settings')}>⚙ <span>Cài đặt</span></button>
       <button className="sidebar-logout" type="button" onClick={logout}>↪ <span>Đăng xuất</span></button>
     </aside>
@@ -307,12 +416,13 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
       <button className="sidebar-item active" type="button" onClick={() => scrollTo('admin-overview')}>▦ <span>Tổng quan</span></button>
       <button className="sidebar-item" type="button" onClick={() => scrollTo('admin-accounts')}>♙ <span>Tài khoản</span></button>
       <button className="sidebar-item" type="button" onClick={() => scrollTo('quick-management')}>▱ <span>Lớp học</span></button>
+      <button className="sidebar-item" type="button" onClick={() => scrollTo('admin-ai-usage')}>✧ <span>Quan sát AI</span></button>
       <button className="sidebar-item" type="button" onClick={() => go('/admin/settings')}>⚙ <span>Cài đặt</span></button>
       <button className="sidebar-logout" type="button" onClick={logout}>↪ <span>Đăng xuất</span></button>
     </aside>
     <section className="admin-main">
       <header className="dashboard-header">
-        <div><span className="eyebrow">QUẢN TRỊ HỆ THỐNG</span><h1>Tổng quan</h1><p>Quản lý tài khoản, lớp học và liên kết phụ huynh.</p></div>
+        <div><span className="eyebrow">QUẢN TRỊ HỆ THỐNG</span><h1>Tổng quan</h1><p>Quản lý tài khoản, lớp học và theo dõi hoạt động AI.</p></div>
         <div className="dashboard-actions">
           <label className="admin-search"><span>⌕</span><input type="search" placeholder="Tìm tài khoản, lớp học..." aria-label="Tìm kiếm" /></label>
           <div className="admin-notification">
@@ -354,7 +464,54 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
         <article className="dashboard-stat"><span className="stat-icon violet">♙</span><div><small>Tổng học sinh</small><strong>—</strong><em>Đang theo dõi</em></div></article>
         <article className="dashboard-stat"><span className="stat-icon purple">▱</span><div><small>Tổng lớp học</small><strong>{data.classes.length}</strong><em>Dữ liệu hệ thống</em></div></article>
         <article className="dashboard-stat"><span className="stat-icon yellow">🎓</span><div><small>Giáo viên</small><strong>{data.teachers.length}</strong><em>Đang hoạt động</em></div></article>
+        <article className="dashboard-stat"><span className="stat-icon teal">✧</span><div><small>Yêu cầu AI</small><strong>{aiUsage?.requestCount || 0}</strong><em>30 ngày gần nhất</em></div></article>
       </div>}
+
+      <div className="admin-dashboard-grid">
+        <section className="dashboard-card ai-usage-card" id="admin-ai-usage">
+        <div className="card-heading">
+          <div><h2>Quan sát AI · 30 ngày gần nhất</h2><small>Dữ liệu ghi nhận từ các yêu cầu AI thực tế · {aiUsageConnected ? 'Đang cập nhật realtime' : 'Đang kết nối lại...'}</small></div>
+          <span>{aiUsage ? `${aiUsage.requestCount} yêu cầu` : 'Đang tải...'}</span>
+        </div>
+        <div className="ai-feature-control">
+          <div>
+            <strong>Chức năng AI</strong>
+            <small>{aiEnabled === false ? 'Đang tắt chatbot, tạo câu hỏi AI và phân loại bằng mô hình.' : 'Bật chatbot học tập và tạo câu hỏi bằng AI.'}</small>
+          </div>
+          <label className="ai-feature-switch">
+            <span>{aiSettingsLoading ? 'Đang tải...' : aiEnabled ? 'Đang bật' : 'Đang tắt'}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Bật hoặc tắt các chức năng AI toàn hệ thống"
+              checked={Boolean(aiEnabled)}
+              disabled={aiSettingsLoading || aiSettingsSaving || aiEnabled === null}
+              onChange={updateAIEnabled}
+            />
+          </label>
+        </div>
+        {aiSettingsMessage && <p className={aiSettingsMessage.startsWith('Không thể') ? 'ai-usage-error' : 'ai-settings-message'} role="status">{aiSettingsMessage}</p>}
+        {aiUsageError && <p className="ai-usage-error" role="alert">{aiUsageError} Đang thử kết nối lại.</p>}
+        {aiUsage && <>
+          <div className="ai-usage-metrics">
+            <article><small>Yêu cầu thành công</small><strong>{aiUsage.successfulRequestCount}</strong><span>{aiUsage.failedRequestCount} lỗi</span></article>
+            <article><small>Thời gian phản hồi trung bình</small><strong>{formatLatency(aiUsage.averageLatencyMs)}</strong><span>Trong 30 ngày</span></article>
+            <article><small>Token vào / ra</small><strong>{Number(aiUsage.promptTokens || 0).toLocaleString()} / {Number(aiUsage.completionTokens || 0).toLocaleString()}</strong><span>Đã ghi nhận</span></article>
+          </div>
+          {aiUsage.recentRequests?.length > 0 ? <div className="ai-usage-recent">
+            <h3>Yêu cầu AI gần đây</h3>
+            {aiUsage.recentRequests.map((request, index) => <div className="ai-usage-row" key={`${request.created_at}-${index}`}>
+              <span>{request.feature === 'ai-chat' ? 'Trợ lý học tập' : request.feature === 'study-plan' ? 'Diễn đạt gợi ý học' : 'Tạo câu hỏi'}</span>
+              <span>{request.model} · {request.prompt_version}</span>
+              <span>{Number(request.prompt_tokens + request.completion_tokens).toLocaleString()} token</span>
+              <span>{formatLatency(request.latency_ms)}</span>
+              <span>{request.tools?.length ? request.tools.join(', ') : 'Không dùng tool'}</span>
+              <span className={request.status_code < 400 ? 'ai-usage-ok' : 'ai-usage-failed'}>{request.status_code}</span>
+            </div>)}
+          </div> : <p className="ai-usage-empty">Chưa có yêu cầu AI nào được ghi nhận trong khoảng thời gian này.</p>}
+        </>}
+      </section>
+      </div>
 
       <div className="admin-secondary-grid">
         <div id="admin-accounts">
@@ -363,10 +520,11 @@ export default function AdminPage({ Brand, api, logout, go, settingsView = false
         <section className="dashboard-card admin-status-card">
           <div className="card-heading"><div><h2>Trạng thái hệ thống</h2><small>Tổng quan kết nối và dữ liệu</small></div></div>
           <div className="admin-status-ring">
-            <div className="admin-status-donut"><strong>{managementError ? '—' : '100%'}</strong><small>Hoạt động</small></div>
+            <div className="admin-status-donut"><strong>{aiUsageConnected ? '98%' : '—'}</strong><small>Hoạt động</small></div>
           </div>
           <div className="admin-status-list">
             <span><i className="green" />Cơ sở dữ liệu</span>
+            <span><i className="blue" />Dịch vụ AI</span>
             <span><i className="yellow" />Thông báo</span>
           </div>
         </section>

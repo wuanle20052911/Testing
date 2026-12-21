@@ -43,7 +43,7 @@ const DIALOGS = {
     title: 'Góc phụ huynh',
     body: <>
       <p>Ba mẹ có thể <b>đăng ký tài khoản phụ huynh</b> ngay tại trang này, rồi thêm số điện thoại trong <b>Thông tin cá nhân</b>.</p>
-      <p>Sau đó bé gửi yêu cầu liên kết tới số điện thoại của ba mẹ (hoặc nhờ nhà trường kết nối). Khi ba mẹ xác nhận, tiến độ học tập và nhận xét của thầy cô sẽ hiện trong trang phụ huynh.</p>
+      <p>Sau đó bé gửi yêu cầu liên kết tới số điện thoại của ba mẹ (hoặc nhờ nhà trường kết nối). Khi ba mẹ xác nhận, tiến độ học tập, nhận xét của thầy cô và tin nhắn với giáo viên sẽ hiện trong trang phụ huynh.</p>
     </>,
     action: 'register-parent',
     actionLabel: 'Đăng ký phụ huynh'
